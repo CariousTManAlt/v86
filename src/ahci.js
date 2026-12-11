@@ -119,18 +119,9 @@ export function AHCIController(cpu, disk_buffer, cdrom_buffer)
     this.host[0] = 0x00301F00; // 32 command slots, 3 Gbit/s
     this.host[3] = 1;          // Port 0 implemented
     this.host[4] = 0x00010300; // AHCI 1.3
-    this.port[5] = 0x50;       // PxTFD
-    this.port[9] = 0x123;      // PxSSTS: device present, Gen2, active
-    this.port[8] = 0xEB140101; // PxSIG: ATAPI device (updated below)
-    if(this.disk_buffer)
-    {
-        this.port[8] = 0x00000101;
-    }
-    else if(!this.cdrom_buffer)
-    {
-        this.port[9] = 0;
-        this.port[8] = 0xFFFFFFFF;
-    }
+    this.port[8] = 0x50;       // PxTFD
+    this.port[9] = this.disk_buffer ? 0x00000101 : this.cdrom_buffer ? 0xEB140101 : 0xFFFFFFFF;
+    this.port[10] = this.disk_buffer || this.cdrom_buffer ? 0x123 : 0; // PxSSTS
 
     this.name = "ahci";
     this.pci_id = AHCI_PCI_ID;
@@ -207,10 +198,9 @@ AHCIController.prototype.mmio_write32 = function(offset, value)
                 this.host[3] = 1;
                 this.host[4] = 0x00010300;
                 this.port.fill(0);
-                this.port[5] = 0x50;
-                this.port[9] = this.disk_buffer || this.cdrom_buffer ? 0x123 : 0;
-                this.port[8] = this.disk_buffer ? 0x00000101 :
-                    this.cdrom_buffer ? 0xEB140101 : 0xFFFFFFFF;
+                this.port[8] = 0x50;
+                this.port[9] = this.disk_buffer ? 0x00000101 : this.cdrom_buffer ? 0xEB140101 : 0xFFFFFFFF;
+                this.port[10] = this.disk_buffer || this.cdrom_buffer ? 0x123 : 0;
                 this.host[1] = HBA_GHC_AE;
                 return;
             }
@@ -488,7 +478,7 @@ AHCIController.prototype.finish_command = function(slot, error, transferred)
 {
     this.pending.delete(slot);
     this.port[14] &= ~(1 << slot);
-    this.port[5] = error ? 0x51 : 0x50;
+    this.port[8] = error ? 0x51 : 0x50;
 
     const fb = this.port[2] >>> 0;
     const fbu = this.port[3] >>> 0;
@@ -511,8 +501,8 @@ AHCIController.prototype.set_cdrom = function(buffer)
     this.cdrom_buffer = buffer;
     if(!this.disk_buffer)
     {
-        this.port[8] = buffer ? 0xEB140101 : 0xFFFFFFFF;
-        this.port[9] = buffer ? 0x123 : 0;
+        this.port[9] = buffer ? 0xEB140101 : 0xFFFFFFFF;
+        this.port[10] = buffer ? 0x123 : 0;
     }
 };
 
