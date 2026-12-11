@@ -575,7 +575,7 @@ CPU.prototype.get_state = function()
     state[91] = this.devices.parallel1;
     state[92] = this.efer;
     state[93] = this.pat;
-    state[94] = this.devices.ahci;
+    state[99] = this.devices.ahci;
 
     return state;
 };
@@ -733,7 +733,7 @@ CPU.prototype.set_state = function(state)
         this.devices.ide.set_state(state[85]);
     }
 
-    this.devices.ahci && state[94] && this.devices.ahci.set_state(state[94]);
+    this.devices.ahci && state[99] && this.devices.ahci.set_state(state[99]);
     this.devices.pci && this.devices.pci.set_state(state[48]);
 
     this.devices.pit && this.devices.pit.set_state(state[58]);
