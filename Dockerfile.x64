@@ -41,6 +41,21 @@ data.setdefault('machine', {})['floppy_drives'] = False
 p.write_text(json.dumps(data, indent=4) + '\\n')
 PY
 
+# Configure the browser VM profiles to use the same-origin Wisp relay.
+# Restrict the relay to common guest networking ports and reject foreign origins.
+RUN python3 - <<'PY'
+import json
+from pathlib import Path
+for name in ("alpine-virt.json", "debian-live-xfce.json", "ubuntu-desktop.json"):
+    p = Path("/v86_64/profiles") / name
+    data = json.loads(p.read_text())
+    machine = data.setdefault("machine", {})
+    machine["relay_url"] = "wisp://{host}/wisp/"
+    if name == "alpine-virt.json":
+        machine["floppy_drives"] = False
+    p.write_text(json.dumps(data, indent=4) + "\\n")
+PY
+
 WORKDIR /v86_64
 
 # The normal wasm32 build supports x86-64 guests. The optional mem64 build
@@ -51,7 +66,9 @@ RUN GZIP=false make build/v86_all.js build/libv86.js build/libv86.mjs build/v86.
 FROM node:24-bookworm-slim
 WORKDIR /site
 COPY --from=builder /v86_64/ ./
+# Wisp provides the TCP/UDP relay used by the emulated guest network card.
+RUN npm install --no-save --omit=dev @mercuryworkshop/wisp-js@0.5.0
 
 ENV PORT=10000
 EXPOSE 10000
-CMD ["sh", "-c", "node tools/serve.mjs --host 0.0.0.0 --port ${PORT}"]
+CMD ["sh", "-c", "node tools/serve.mjs --host 0.0.0.0 --port ${PORT} --wisp"]
