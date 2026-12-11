@@ -409,10 +409,11 @@ AHCIController.prototype.execute_command = function(slot, port_index)
         return;
     }
 
-    const lba = (fis[4] | fis[5] << 8 | fis[6] << 16 |
-        fis[8] * 0x1000000 + fis[9] * 0x100000000 + fis[10] * 0x10000000000);
-    const count = (command === ATA_READ_DMA_EXT || command === ATA_WRITE_DMA_EXT) ?
-        (fis[12] | fis[13] << 8) : fis[12] || 256;
+    const lba = fis[4] + fis[5] * 0x100 + fis[6] * 0x10000 +
+        fis[8] * 0x1000000 + fis[9] * 0x100000000 + fis[10] * 0x10000000000;
+    const is_lba48 = command === ATA_READ_DMA_EXT || command === ATA_WRITE_DMA_EXT;
+    const count_register = is_lba48 ? fis[12] | fis[13] << 8 : fis[12];
+    const count = count_register || (is_lba48 ? 65536 : 256);
     const byte_count = count * this.disk_sector_size;
     const start = lba * this.disk_sector_size;
 
