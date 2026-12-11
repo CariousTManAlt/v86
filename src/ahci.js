@@ -16,9 +16,6 @@ const HBA_GHC_IE = 1 << 1;
 const HBA_GHC_AE = 1 << 31;
 
 const PXIS_DHRS = 1;
-const PXIS_PSS = 1 << 1;
-const PXIS_DSS = 1 << 2;
-const PXIS_SDBS = 1 << 3;
 const PXIS_PCS = 1 << 6;
 const PXIS_TFES = 1 << 30;
 
@@ -37,16 +34,6 @@ const ATA_WRITE_DMA_EXT = 0x35;
 const ATA_FLUSH_CACHE = 0xE7;
 const ATA_FLUSH_CACHE_EXT = 0xEA;
 const ATA_PACKET = 0xA0;
-
-function read_u32(cpu, addr)
-{
-    return cpu.read32(addr) >>> 0;
-}
-
-function write_u32(cpu, addr, value)
-{
-    cpu.write32(addr, value | 0);
-}
 
 function read_u16(bytes, offset)
 {
