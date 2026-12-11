@@ -9,7 +9,6 @@
 const AHCI_MMIO_BASE = 0xFEC10000;
 const AHCI_MMIO_SIZE = 0x2000;
 const AHCI_PCI_ID = 0x1C << 3;
-const AHCI_IRQ = 11;
 
 const HBA_GHC_HR = 1;
 const HBA_GHC_IE = 1 << 1;
@@ -103,6 +102,8 @@ function make_identify(is_atapi, sectors)
 export function AHCIController(cpu, disk_buffer, cdrom_buffer)
 {
     this.cpu = cpu;
+    this.pci = cpu.devices.pci;
+    this.irq_asserted = false;
     this.disk_buffer = disk_buffer || null;
     this.cdrom_buffer = cdrom_buffer || null;
     this.buffer = this.cdrom_buffer; // Preserve the optical-drive manager API.
@@ -135,7 +136,7 @@ export function AHCIController(cpu, disk_buffer, cdrom_buffer)
     pci[0x25] = AHCI_MMIO_BASE >>> 8 & 0xFF;
     pci[0x26] = AHCI_MMIO_BASE >>> 16 & 0xFF;
     pci[0x27] = AHCI_MMIO_BASE >>> 24 & 0xFF;
-    pci[0x3C] = AHCI_IRQ;
+    pci[0x3C] = 0; // PCI core routes INTx from the device slot and pin.
     pci[0x3D] = 1;
     this.pci_space = Array.from(pci);
     this.pci_bars = [undefined, undefined, undefined, undefined, undefined, { size: AHCI_MMIO_SIZE }];
@@ -209,10 +210,12 @@ AHCIController.prototype.mmio_write32 = function(offset, value)
                 return;
             }
             this.host[1] = value & (HBA_GHC_AE | HBA_GHC_IE);
+            this.update_irq();
         }
         else if(index === 2)
         {
             this.host[2] &= ~value;
+            this.update_irq();
         }
         return;
     }
@@ -225,6 +228,7 @@ AHCIController.prototype.mmio_write32 = function(offset, value)
         if(index === 4 || index === 12 || index === 13)
         {
             port[index] &= ~value; // PxIS, PxSERR, PxSACT are W1C
+            if(index === 4) this.update_irq();
         }
         else if(index === 6)
         {
@@ -240,6 +244,7 @@ AHCIController.prototype.mmio_write32 = function(offset, value)
         else
         {
             port[index] = value;
+            if(index === 5) this.update_irq(); // PxIE
         }
     }
 };
@@ -249,13 +254,33 @@ AHCIController.prototype.raise_interrupt = function(port_index, port_is)
     const port = this.port.subarray(port_index * 32, port_index * 32 + 32);
     port[4] |= port_is;
     this.host[2] |= 1 << port_index;
+    this.update_irq();
+};
+
+AHCIController.prototype.update_irq = function()
+{
+    let active = false;
     if(this.host[1] & HBA_GHC_IE)
     {
-        // PxIE is register index 5 in the port block.
-        if(port[5] & port_is)
+        for(let port_index = 0; port_index < 2; port_index++)
         {
-            this.cpu.device_raise_irq(AHCI_IRQ);
+            const port = this.port.subarray(port_index * 32, port_index * 32 + 32);
+            if((this.host[2] & (1 << port_index)) && (port[4] & port[5]))
+            {
+                active = true;
+                break;
+            }
         }
+    }
+    if(active && !this.irq_asserted)
+    {
+        this.pci.raise_irq(this.pci_id);
+        this.irq_asserted = true;
+    }
+    else if(!active && this.irq_asserted)
+    {
+        this.pci.lower_irq(this.pci_id);
+        this.irq_asserted = false;
     }
 };
 
