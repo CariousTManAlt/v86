@@ -4,7 +4,7 @@ services:
     runtime: docker
     plan: free
     region: oregon
-    branch: deploy/render-docker-repair
+    branch: master
     dockerfilePath: ./Dockerfile.x64
     dockerContext: .
     autoDeploy: true
