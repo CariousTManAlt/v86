@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: v86
+    runtime: docker
+    plan: free
+    region: oregon
+    branch: deploy/render-docker-repair
+    dockerfilePath: ./tools/docker/exec/Dockerfile
+    dockerContext: .
+    autoDeploy: true
+    healthCheckPath: /
