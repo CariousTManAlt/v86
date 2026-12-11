@@ -207,6 +207,7 @@ AHCIController.prototype.mmio_write32 = function(offset, value)
                 this.init_port(0, this.disk_buffer, false);
                 this.init_port(1, this.cdrom_buffer, true);
                 this.host[1] = HBA_GHC_AE;
+                this.update_irq();
                 return;
             }
             this.host[1] = value & (HBA_GHC_AE | HBA_GHC_IE);
@@ -600,4 +601,5 @@ AHCIController.prototype.set_state = function(state)
     this.host.set(state.host);
     this.port.set(state.port);
     this.pending.clear();
+    this.update_irq();
 };
