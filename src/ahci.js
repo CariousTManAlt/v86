@@ -143,10 +143,10 @@ export function AHCIController(cpu, disk_buffer, cdrom_buffer)
     cpu.devices.pci.register_device(this);
 
     cpu.io.mmap_register(AHCI_MMIO_BASE, AHCI_MMIO_SIZE,
-        addr => this.mmio_read8(addr - AHCI_MMIO_BASE),
-        (addr, value) => this.mmio_write8(addr - AHCI_MMIO_BASE, value),
-        addr => this.mmio_read32(addr - AHCI_MMIO_BASE),
-        (addr, value) => this.mmio_write32(addr - AHCI_MMIO_BASE, value));
+        addr => this.mmio_read8((addr >>> 0) - AHCI_MMIO_BASE),
+        (addr, value) => this.mmio_write8((addr >>> 0) - AHCI_MMIO_BASE, value),
+        addr => this.mmio_read32((addr >>> 0) - AHCI_MMIO_BASE),
+        (addr, value) => this.mmio_write32((addr >>> 0) - AHCI_MMIO_BASE, value));
 }
 
 AHCIController.prototype.mmio_read8 = function(offset)
@@ -476,7 +476,8 @@ AHCIController.prototype.execute_packet = function(packet, descriptors, complete
         response[5] = 0x14;
         response[6] = 1;
         const last_lba = Math.max(0, Math.floor(buffer.byteLength / this.cdrom_sector_size) - 1);
-        response[13] = 0xAA;
+        response[13] = 0x14;
+        response[14] = 0xAA;
         view.setUint32(16, last_lba >>> 0, false);
     }
     else if(opcode === 0x1B || opcode === 0x1E) // START STOP / PREVENT ALLOW
