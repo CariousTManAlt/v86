@@ -1,11 +1,10 @@
 services:
   - type: web
-    name: v86
+    name: v86-unified
     runtime: docker
     plan: free
     region: oregon
     branch: deploy/render-docker-repair
-    dockerfilePath: ./tools/docker/exec/Dockerfile
+    dockerfilePath: ./Dockerfile.x64
     dockerContext: .
     autoDeploy: true
-    healthCheckPath: /
