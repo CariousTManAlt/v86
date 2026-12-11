@@ -30,6 +30,7 @@ import { read_elf } from "./elf.js";
 
 import { FloppyController } from "./floppy.js";
 import { IDEController } from "./ide.js";
+import { AHCIController } from "./ahci.js";
 import { VirtioNet } from "./virtio_net.js";
 import { VGAScreen } from "./vga.js";
 import { VirtioBalloon } from "./virtio_balloon.js";
@@ -574,6 +575,7 @@ CPU.prototype.get_state = function()
     state[91] = this.devices.parallel1;
     state[92] = this.efer;
     state[93] = this.pat;
+    state[99] = this.devices.ahci;
 
     return state;
 };
@@ -708,7 +710,7 @@ CPU.prototype.set_state = function(state)
     this.devices.uart0 && this.devices.uart0.set_state(state[54]);
     this.devices.fdc && this.devices.fdc.set_state(state[55]);
 
-    if(state[56] || state[57])
+    if((state[56] || state[57]) && this.devices.ide.primary)
     {
         // ide device from older version of v86, only primary: state[56] contains cdrom, state[57] contains hard drive
 
@@ -731,6 +733,7 @@ CPU.prototype.set_state = function(state)
         this.devices.ide.set_state(state[85]);
     }
 
+    this.devices.ahci && state[99] && this.devices.ahci.set_state(state[99]);
     this.devices.pci && this.devices.pci.set_state(state[48]);
 
     this.devices.pit && this.devices.pit.set_state(state[58]);
@@ -1218,14 +1221,25 @@ CPU.prototype.init = function(settings, device_bus)
         this.devices.fdc = new FloppyController(this, settings.fda, settings.fdb);
 
         const ide_config = [[undefined, undefined], [undefined, undefined]];
-        if(settings.hda)
+        if(settings.ahci !== false)
         {
-            ide_config[0][0] = { buffer: settings.hda };
-            ide_config[0][1] = { buffer: settings.hdb };
+            // Put the primary disk and optical media on the AHCI SATA port.
+            // Keep an empty IDE controller object for old snapshot compatibility.
+            this.devices.ahci = new AHCIController(this, settings.hda, settings.cdrom);
+            this.devices.ide = new IDEController(this, device_bus, ide_config);
+            this.devices.cdrom = this.devices.ahci;
         }
-        ide_config[1][0] = { is_cdrom: true, buffer: settings.cdrom };
-        this.devices.ide = new IDEController(this, device_bus, ide_config);
-        this.devices.cdrom = this.devices.ide.secondary.master;
+        else
+        {
+            if(settings.hda)
+            {
+                ide_config[0][0] = { buffer: settings.hda };
+                ide_config[0][1] = { buffer: settings.hdb };
+            }
+            ide_config[1][0] = { is_cdrom: true, buffer: settings.cdrom };
+            this.devices.ide = new IDEController(this, device_bus, ide_config);
+            this.devices.cdrom = this.devices.ide.secondary.master;
+        }
 
         this.devices.pit = new PIT(this, device_bus);
 

@@ -19,6 +19,81 @@ RUN git init /v86_64 \
     && git -C /v86_64 fetch --depth 1 origin ${V86_64_REF} \
     && git -C /v86_64 checkout FETCH_HEAD
 
+# Inject the AHCI device source and patch the pinned upstream emulator at build time.
+COPY src/ahci.js /v86_64/src/ahci.js
+RUN python3 - <<'PY'
+from pathlib import Path
+
+def replace_once(path, old, new, label):
+    text = path.read_text()
+    count = text.count(old)
+    if count != 1:
+        raise SystemExit(f"{label}: expected one match, found {count}")
+    path.write_text(text.replace(old, new))
+
+cpu_path = Path("/v86_64/src/cpu.js")
+replace_once(cpu_path,
+    'import { IDEController } from "./ide.js";',
+    'import { IDEController } from "./ide.js";\nimport { AHCIController } from "./ahci.js";',
+    "AHCI import")
+replace_once(cpu_path,
+    '    state[93] = this.pat;\n    state[98] = this.devices.virtio_gpu;',
+    '    state[93] = this.pat;\n    state[99] = this.devices.ahci;\n    state[98] = this.devices.virtio_gpu;',
+    "AHCI snapshot save")
+replace_once(cpu_path,
+    '    if(state[56] || state[57])\n    {',
+    '    if((state[56] || state[57]) && this.devices.ide.primary)\n    {',
+    "AHCI legacy snapshot guard")
+replace_once(cpu_path,
+    '    this.devices.pci && this.devices.pci.set_state(state[48]);',
+    '    this.devices.ahci && state[99] && this.devices.ahci.set_state(state[99]);\n    this.devices.pci && this.devices.pci.set_state(state[48]);',
+    "AHCI snapshot restore")
+replace_once(cpu_path,
+    '''        const ide_config = [[undefined, undefined], [undefined, undefined]];
+        if(settings.hda)
+        {
+            ide_config[0][0] = { buffer: settings.hda };
+            ide_config[0][1] = { buffer: settings.hdb };
+        }
+        ide_config[1][0] = { is_cdrom: true, buffer: settings.cdrom };
+        this.devices.ide = new IDEController(this, device_bus, ide_config);
+        this.devices.cdrom = this.devices.ide.secondary.master;''',
+    '''        const ide_config = [[undefined, undefined], [undefined, undefined]];
+        if(settings.ahci !== false)
+        {
+            this.devices.ahci = new AHCIController(this, settings.hda, settings.cdrom);
+            this.devices.ide = new IDEController(this, device_bus, ide_config);
+            this.devices.cdrom = this.devices.ahci;
+        }
+        else
+        {
+            if(settings.hda)
+            {
+                ide_config[0][0] = { buffer: settings.hda };
+                ide_config[0][1] = { buffer: settings.hdb };
+            }
+            ide_config[1][0] = { is_cdrom: true, buffer: settings.cdrom };
+            this.devices.ide = new IDEController(this, device_bus, ide_config);
+            this.devices.cdrom = this.devices.ide.secondary.master;
+        }''',
+    "AHCI device wiring")
+
+starter_path = Path("/v86_64/src/browser/starter.js")
+replace_once(starter_path,
+    '    settings.virtio_console = !!options.virtio_console;',
+    '    settings.virtio_console = !!options.virtio_console;\n    settings.ahci = options.ahci !== false;',
+    "AHCI starter setting")
+
+makefile_path = Path("/v86_64/Makefile")
+makefile = makefile_path.read_text()
+slash = chr(92)
+old = "buffer.js ide.js pci.js floppy.js " + slash + "\n"
+new = "buffer.js ide.js ahci.js pci.js floppy.js " + slash + "\n"
+if makefile.count(old) != 1:
+    raise SystemExit(f"AHCI Makefile patch: expected one match, found {makefile.count(old)}")
+makefile_path.write_text(makefile.replace(old, new))
+PY
+
 # Seed the small Alpine boot ISO into the image directory. The browser's
 # machine profile resolves relative media URLs under /images/, and the
 # static server supports byte-range requests for v86's async disk loading.
