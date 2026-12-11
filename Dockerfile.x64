@@ -111,7 +111,8 @@ FROM node:24-bookworm-slim
 WORKDIR /site
 COPY --from=builder /v86_64/ ./
 # Wisp provides the TCP/UDP relay used by the emulated guest network card.
-RUN npm install --no-save --omit=dev @mercuryworkshop/wisp-js@0.5.0
+RUN npm install --no-save --include=dev @mercuryworkshop/wisp-js@0.5.0 \
+    && node --input-type=module -e 'await import("@mercuryworkshop/wisp-js/server")'
 
 ENV PORT=10000
 EXPOSE 10000
