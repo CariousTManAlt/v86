@@ -113,15 +113,14 @@ export function AHCIController(cpu, disk_buffer, cdrom_buffer)
     this.cdrom_sector_size = 2048;
 
     this.host = new Uint32Array(64);
-    this.port = new Uint32Array(32);
+    this.port = new Uint32Array(64);
     this.pending = new Set();
 
-    this.host[0] = 0x00301F00; // 32 command slots, 3 Gbit/s
-    this.host[3] = 1;          // Port 0 implemented
+    this.host[0] = 0x00301F01; // 32 command slots, 3 Gbit/s, two ports
+    this.host[3] = 3;          // Ports 0 and 1 implemented
     this.host[4] = 0x00010300; // AHCI 1.3
-    this.port[8] = 0x50;       // PxTFD
-    this.port[9] = this.disk_buffer ? 0x00000101 : this.cdrom_buffer ? 0xEB140101 : 0xFFFFFFFF;
-    this.port[10] = this.disk_buffer || this.cdrom_buffer ? 0x123 : 0; // PxSSTS
+    this.init_port(0, this.disk_buffer, false);
+    this.init_port(1, this.cdrom_buffer, true);
 
     this.name = "ahci";
     this.pci_id = AHCI_PCI_ID;
@@ -167,6 +166,14 @@ AHCIController.prototype.mmio_write8 = function(offset, value)
     this.mmio_write32(aligned, (old & ~(0xFF << shift) | (value & 0xFF) << shift) >>> 0);
 };
 
+AHCIController.prototype.init_port = function(port_index, buffer, is_atapi)
+{
+    const base = port_index * 32;
+    this.port[base + 8] = 0x50;
+    this.port[base + 9] = buffer ? (is_atapi ? 0xEB140101 : 0x00000101) : 0xFFFFFFFF;
+    this.port[base + 10] = buffer ? 0x123 : 0;
+};
+
 AHCIController.prototype.mmio_read32 = function(offset)
 {
     offset &= ~3;
@@ -174,7 +181,7 @@ AHCIController.prototype.mmio_read32 = function(offset)
     {
         return this.host[offset >>> 2] >>> 0;
     }
-    if(offset >= 0x100 && offset < 0x180)
+    if(offset >= 0x100 && offset < 0x200)
     {
         return this.port[(offset - 0x100) >>> 2] >>> 0;
     }
@@ -194,13 +201,12 @@ AHCIController.prototype.mmio_write32 = function(offset, value)
             if(value & HBA_GHC_HR)
             {
                 this.host.fill(0);
-                this.host[0] = 0x00301F00;
-                this.host[3] = 1;
+                this.host[0] = 0x00301F01;
+                this.host[3] = 3;
                 this.host[4] = 0x00010300;
                 this.port.fill(0);
-                this.port[8] = 0x50;
-                this.port[9] = this.disk_buffer ? 0x00000101 : this.cdrom_buffer ? 0xEB140101 : 0xFFFFFFFF;
-                this.port[10] = this.disk_buffer || this.cdrom_buffer ? 0x123 : 0;
+                this.init_port(0, this.disk_buffer, false);
+                this.init_port(1, this.cdrom_buffer, true);
                 this.host[1] = HBA_GHC_AE;
                 return;
             }
@@ -215,46 +221,50 @@ AHCIController.prototype.mmio_write32 = function(offset, value)
 
     if(offset < 0x180)
     {
-        const index = (offset - 0x100) >>> 2;
+        const port_index = (offset - 0x100) >>> 7;
+        const index = ((offset - 0x100) & 0x7F) >>> 2;
+        const port = this.port.subarray(port_index * 32, port_index * 32 + 32);
         if(index === 4 || index === 12 || index === 13)
         {
-            this.port[index] &= ~value; // PxIS, PxSERR, PxSACT are W1C
+            port[index] &= ~value; // PxIS, PxSERR, PxSACT are W1C
         }
         else if(index === 6)
         {
-            this.port[index] = value & ~(PXCMD_CR | PXCMD_FR);
-            if(value & PXCMD_ST) this.port[index] |= PXCMD_CR;
-            if(value & PXCMD_FRE) this.port[index] |= PXCMD_FR;
+            port[index] = value & ~(PXCMD_CR | PXCMD_FR);
+            if(value & PXCMD_ST) port[index] |= PXCMD_CR;
+            if(value & PXCMD_FRE) port[index] |= PXCMD_FR;
         }
         else if(index === 14)
         {
-            this.port[index] |= value;
-            this.process_commands(value);
+            port[index] |= value;
+            this.process_commands(port_index, value);
         }
         else
         {
-            this.port[index] = value;
+            port[index] = value;
         }
     }
 };
 
-AHCIController.prototype.raise_interrupt = function(port_is)
+AHCIController.prototype.raise_interrupt = function(port_index, port_is)
 {
-    this.port[4] |= port_is;
-    this.host[2] |= 1;
+    const port = this.port.subarray(port_index * 32, port_index * 32 + 32);
+    port[4] |= port_is;
+    this.host[2] |= 1 << port_index;
     if(this.host[1] & HBA_GHC_IE)
     {
         // PxIE is register index 5 in the port block.
-        if(this.port[5] & port_is)
+        if(port[5] & port_is)
         {
             this.cpu.device_raise_irq(AHCI_IRQ);
         }
     }
 };
 
-AHCIController.prototype.process_commands = function(mask)
+AHCIController.prototype.process_commands = function(port_index, mask)
 {
-    if(!(this.host[1] & HBA_GHC_AE) || !(this.port[6] & PXCMD_ST))
+    const port = this.port.subarray(port_index * 32, port_index * 32 + 32);
+    if(!(this.host[1] & HBA_GHC_AE) || !(port[6] & PXCMD_ST))
     {
         return;
     }
@@ -266,17 +276,18 @@ AHCIController.prototype.process_commands = function(mask)
             continue;
         }
         this.pending.add(slot);
-        this.execute_command(slot);
+        this.execute_command(slot, port_index);
     }
 };
 
-AHCIController.prototype.execute_command = function(slot)
+AHCIController.prototype.execute_command = function(slot, port_index)
 {
-    const clb = this.port[0] >>> 0;
-    const clbu = this.port[1] >>> 0;
+    const port = this.port.subarray(port_index * 32, port_index * 32 + 32);
+    const clb = port[0] >>> 0;
+    const clbu = port[1] >>> 0;
     if(clbu || !clb)
     {
-        this.finish_command(slot, true, 0);
+        this.finish_command(slot, true, 0, port_index);
         return;
     }
 
@@ -325,7 +336,7 @@ AHCIController.prototype.execute_command = function(slot)
         const view = new DataView(header_done.buffer, header_done.byteOffset, header_done.byteLength);
         view.setUint32(4, transferred >>> 0, true);
         this.cpu.write_blob(header_done, header_addr);
-        this.finish_command(slot, error, transferred);
+        this.finish_command(slot, error, transferred, port_index);
     };
 
     const dma_to_guest = data =>
@@ -355,7 +366,7 @@ AHCIController.prototype.execute_command = function(slot)
 
     if(command === ATA_IDENTIFY || command === ATA_IDENTIFY_PACKET)
     {
-        const buffer = command === ATA_IDENTIFY_PACKET ? this.cdrom_buffer : this.disk_buffer;
+        const buffer = port_index === 1 || command === ATA_IDENTIFY_PACKET ? this.cdrom_buffer : this.disk_buffer;
         if(!buffer)
         {
             complete(true, 0);
@@ -366,7 +377,7 @@ AHCIController.prototype.execute_command = function(slot)
         return;
     }
 
-    if(command === ATA_PACKET && is_atapi && this.cdrom_buffer)
+    if(command === ATA_PACKET && is_atapi && port_index === 1 && this.cdrom_buffer)
     {
         const packet = table.subarray(0x40, 0x50);
         this.execute_packet(packet, descriptors, complete, dma_to_guest);
@@ -473,14 +484,15 @@ AHCIController.prototype.execute_packet = function(packet, descriptors, complete
     dma_to_guest(response.subarray(0, Math.min(response.length, capacity)));
 };
 
-AHCIController.prototype.finish_command = function(slot, error, transferred)
+AHCIController.prototype.finish_command = function(slot, error, transferred, port_index)
 {
     this.pending.delete(slot);
-    this.port[14] &= ~(1 << slot);
-    this.port[8] = error ? 0x51 : 0x50;
+    const port = this.port.subarray(port_index * 32, port_index * 32 + 32);
+    port[14] &= ~(1 << slot);
+    port[8] = error ? 0x51 : 0x50;
 
-    const fb = this.port[2] >>> 0;
-    const fbu = this.port[3] >>> 0;
+    const fb = port[2] >>> 0;
+    const fbu = port[3] >>> 0;
     if(fb && !fbu)
     {
         const fis = new Uint8Array(20);
@@ -492,17 +504,13 @@ AHCIController.prototype.finish_command = function(slot, error, transferred)
         this.cpu.write_blob(fis, fb + 0x40);
     }
 
-    this.raise_interrupt(error ? PXIS_TFES : PXIS_DHRS);
+    this.raise_interrupt(port_index, error ? PXIS_TFES : PXIS_DHRS);
 };
 
 AHCIController.prototype.set_cdrom = function(buffer)
 {
     this.cdrom_buffer = buffer;
-    if(!this.disk_buffer)
-    {
-        this.port[9] = buffer ? 0xEB140101 : 0xFFFFFFFF;
-        this.port[10] = buffer ? 0x123 : 0;
-    }
+    this.init_port(1, buffer, true);
 };
 
 AHCIController.prototype.get_state = function()
