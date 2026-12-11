@@ -1,0 +1,34 @@
+# Build the x86-64 browser emulator from a pinned BSD-2-Clause upstream revision.
+# We clone inside the build stage because that upstream repo's .dockerignore
+# intentionally excludes the files needed by its exec Dockerfile.
+FROM node:24-bookworm AS builder
+
+ENV DEBIAN_FRONTEND=noninteractive
+ARG V86_64_REF=c394574477b57eadfc859f593b4aecb08fa37cb6
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       ca-certificates curl git clang make openjdk-17-jre-headless python3 binaryen \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+ENV PATH="/root/.cargo/bin:${PATH}"
+RUN rustup target add wasm32-unknown-unknown
+
+RUN git init /v86_64 \
+    && git -C /v86_64 remote add origin https://github.com/portlandhodl/v86_64.git \
+    && git -C /v86_64 fetch --depth 1 origin ${V86_64_REF} \
+    && git -C /v86_64 checkout FETCH_HEAD
+WORKDIR /v86_64
+
+# The normal wasm32 build supports x86-64 guests. The optional mem64 build
+# only raises the guest-RAM ceiling and is intentionally omitted here.
+# binaryen's wasm-opt optimizes the guest CPU module for browser execution.
+RUN GZIP=false make build/v86_all.js build/libv86.js build/libv86.mjs build/v86.wasm
+
+FROM node:24-bookworm-slim
+WORKDIR /site
+COPY --from=builder /v86_64/ ./
+
+ENV PORT=10000
+EXPOSE 10000
+CMD ["sh", "-c", "node tools/serve.mjs --host 0.0.0.0 --port ${PORT}"]
