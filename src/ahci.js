@@ -351,14 +351,16 @@ AHCIController.prototype.execute_command = function(slot, port_index)
         complete(offset !== data.length, offset);
     };
 
-    const dma_from_guest = callback =>
+    const dma_from_guest = (length, callback) =>
     {
-        const data = new Uint8Array(total);
+        const data = new Uint8Array(length);
         let offset = 0;
         for(const descriptor of descriptors)
         {
-            data.set(this.cpu.read_blob(descriptor.address, descriptor.length), offset);
-            offset += descriptor.length;
+            const count = Math.min(descriptor.length, length - offset);
+            if(count <= 0) break;
+            data.set(this.cpu.read_blob(descriptor.address, count), offset);
+            offset += count;
         }
         callback(data);
     };
@@ -420,7 +422,7 @@ AHCIController.prototype.execute_command = function(slot, port_index)
     }
     else
     {
-        dma_from_guest(data =>
+        dma_from_guest(byte_count, data =>
         {
             buffer.set(start, data, () => complete(false, data.length));
         });
