@@ -242,8 +242,7 @@ AHCIController.prototype.raise_interrupt = function(port_is)
 {
     this.port[4] |= port_is;
     this.host[2] |= 1;
-    if((this.host[1] & HBA_GHC_IE) && (this.port[5] & 0xFFFFFFFF) >= 0 &&
-        (this.port[5] & 0xFFFFFFFF) !== 0xFFFFFFFF)
+    if(this.host[1] & HBA_GHC_IE)
     {
         // PxIE is register index 5 in the port block.
         if(this.port[5] & port_is)
