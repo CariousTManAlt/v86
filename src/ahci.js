@@ -117,6 +117,7 @@ export function AHCIController(cpu, disk_buffer, cdrom_buffer)
     this.cpu = cpu;
     this.disk_buffer = disk_buffer || null;
     this.cdrom_buffer = cdrom_buffer || null;
+    this.buffer = this.cdrom_buffer; // Preserve the optical-drive manager API.
     this.disk_sector_size = 512;
     this.cdrom_sector_size = 2048;
 
@@ -523,8 +524,19 @@ AHCIController.prototype.finish_command = function(slot, error, transferred, por
 
 AHCIController.prototype.set_cdrom = function(buffer)
 {
-    this.cdrom_buffer = buffer;
-    this.init_port(1, buffer, true);
+    this.cdrom_buffer = buffer || null;
+    this.buffer = this.cdrom_buffer;
+    this.init_port(1, this.cdrom_buffer, true);
+};
+
+AHCIController.prototype.has_disk = function()
+{
+    return !!this.cdrom_buffer;
+};
+
+AHCIController.prototype.eject = function()
+{
+    this.set_cdrom(null);
 };
 
 AHCIController.prototype.get_state = function()
