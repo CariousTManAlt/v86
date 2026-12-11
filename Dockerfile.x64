@@ -18,6 +18,18 @@ RUN git init /v86_64 \
     && git -C /v86_64 remote add origin https://github.com/portlandhodl/v86_64.git \
     && git -C /v86_64 fetch --depth 1 origin ${V86_64_REF} \
     && git -C /v86_64 checkout FETCH_HEAD
+
+# Seed the small Alpine boot ISO into the image directory. The browser's
+# machine profile resolves relative media URLs under /images/, and the
+# static server supports byte-range requests for v86's async disk loading.
+RUN mkdir -p /v86_64/images \
+    && curl -fL --retry 5 --retry-all-errors \
+       https://dl-cdn.alpinelinux.org/alpine/v3.19/releases/x86_64/alpine-virt-3.19.9-x86_64.iso \
+       -o /v86_64/images/alpine-virt-3.19.9-x86_64.iso \
+    && curl -fsSL \
+       https://dl-cdn.alpinelinux.org/alpine/v3.19/releases/x86_64/alpine-virt-3.19.9-x86_64.iso.sha256 \
+       | (cd /v86_64/images && sha256sum -c -)
+
 WORKDIR /v86_64
 
 # The normal wasm32 build supports x86-64 guests. The optional mem64 build
