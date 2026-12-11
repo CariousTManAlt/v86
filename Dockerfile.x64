@@ -30,6 +30,17 @@ RUN mkdir -p /v86_64/images \
        https://dl-cdn.alpinelinux.org/alpine/v3.19/releases/x86_64/alpine-virt-3.19.9-x86_64.iso.sha256 \
        | (cd /v86_64/images && sha256sum -c -)
 
+# Alpine is a VM profile, not a legacy PC: disable its unused floppy
+# controller so the guest kernel does not waste time probing empty drives.
+RUN python3 - <<'PY'
+import json
+from pathlib import Path
+p = Path('/v86_64/profiles/alpine-virt.json')
+data = json.loads(p.read_text())
+data.setdefault('machine', {})['floppy_drives'] = False
+p.write_text(json.dumps(data, indent=4) + '\\n')
+PY
+
 WORKDIR /v86_64
 
 # The normal wasm32 build supports x86-64 guests. The optional mem64 build
