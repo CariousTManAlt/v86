@@ -38,7 +38,7 @@ replace_once(cpu_path,
     "AHCI import")
 replace_once(cpu_path,
     '    state[93] = this.pat;\n    state[98] = this.devices.virtio_gpu;',
-    '    state[93] = this.pat;\n    state[94] = this.devices.ahci;\n    state[98] = this.devices.virtio_gpu;',
+    '    state[93] = this.pat;\n    state[99] = this.devices.ahci;\n    state[98] = this.devices.virtio_gpu;',
     "AHCI snapshot save")
 replace_once(cpu_path,
     '    if(state[56] || state[57])\n    {',
@@ -46,7 +46,7 @@ replace_once(cpu_path,
     "AHCI legacy snapshot guard")
 replace_once(cpu_path,
     '    this.devices.pci && this.devices.pci.set_state(state[48]);',
-    '    this.devices.ahci && state[94] && this.devices.ahci.set_state(state[94]);\n    this.devices.pci && this.devices.pci.set_state(state[48]);',
+    '    this.devices.ahci && state[99] && this.devices.ahci.set_state(state[99]);\n    this.devices.pci && this.devices.pci.set_state(state[48]);',
     "AHCI snapshot restore")
 replace_once(cpu_path,
     '''        const ide_config = [[undefined, undefined], [undefined, undefined]];
