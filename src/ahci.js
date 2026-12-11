@@ -33,6 +33,8 @@ const ATA_READ_DMA = 0xC8;
 const ATA_READ_DMA_EXT = 0x25;
 const ATA_WRITE_DMA = 0xCA;
 const ATA_WRITE_DMA_EXT = 0x35;
+const ATA_FLUSH_CACHE = 0xE7;
+const ATA_FLUSH_CACHE_EXT = 0xEA;
 const ATA_PACKET = 0xA0;
 
 function read_u32(cpu, addr)
@@ -104,6 +106,12 @@ function make_identify(is_atapi, sectors)
     return data;
 }
 
+/**
+ * @constructor
+ * @param {*} cpu
+ * @param {*} disk_buffer
+ * @param {*} cdrom_buffer
+ */
 export function AHCIController(cpu, disk_buffer, cdrom_buffer)
 {
     this.cpu = cpu;
@@ -386,7 +394,12 @@ AHCIController.prototype.execute_command = function(slot, port_index)
     }
 
     const buffer = this.disk_buffer;
-    if(!buffer || (command !== ATA_READ_DMA && command !== ATA_READ_DMA_EXT &&
+    if(command === ATA_FLUSH_CACHE || command === ATA_FLUSH_CACHE_EXT)
+    {
+        complete(false, 0);
+        return;
+    }
+    if(port_index !== 0 || !buffer || (command !== ATA_READ_DMA && command !== ATA_READ_DMA_EXT &&
         command !== ATA_WRITE_DMA && command !== ATA_WRITE_DMA_EXT))
     {
         complete(true, 0);
