@@ -19,6 +19,7 @@ const PXIS_DHRS = 1;
 const PXIS_PSS = 1 << 1;
 const PXIS_DSS = 1 << 2;
 const PXIS_SDBS = 1 << 3;
+const PXIS_PCS = 1 << 6;
 const PXIS_TFES = 1 << 30;
 
 const PXCMD_ST = 1;
@@ -214,6 +215,7 @@ AHCIController.prototype.mmio_write32 = function(offset, value)
                 this.host[3] = 3;
                 this.host[4] = 0x00010300;
                 this.port.fill(0);
+                this.pending.clear();
                 this.init_port(0, this.disk_buffer, false);
                 this.init_port(1, this.cdrom_buffer, true);
                 this.host[1] = HBA_GHC_AE;
@@ -464,6 +466,34 @@ AHCIController.prototype.execute_packet = function(packet, descriptors, complete
         response.set(new TextEncoder().encode("SATA CD-ROM     "), 16);
         response.set(new TextEncoder().encode("1.0 "), 32);
     }
+    else if(opcode === 0x1A) // MODE SENSE(6)
+    {
+        response = new Uint8Array([3, 0, 0x80, 0]);
+    }
+    else if(opcode === 0x5A) // MODE SENSE(10)
+    {
+        response = new Uint8Array(8);
+        response[1] = 6;
+        response[3] = 0x80;
+    }
+    else if(opcode === 0x43) // READ TOC, format 0
+    {
+        response = new Uint8Array(20);
+        const view = new DataView(response.buffer);
+        view.setUint16(0, 18, false);
+        response[2] = 1;
+        response[3] = 1;
+        response[5] = 0x14;
+        response[6] = 1;
+        const last_lba = Math.max(0, Math.floor(buffer.byteLength / this.cdrom_sector_size) - 1);
+        response[13] = 0xAA;
+        view.setUint32(16, last_lba >>> 0, false);
+    }
+    else if(opcode === 0x1B || opcode === 0x1E) // START STOP / PREVENT ALLOW
+    {
+        complete(false, 0);
+        return;
+    }
     else if(opcode === 0x25) // READ CAPACITY
     {
         response = new Uint8Array(8);
@@ -527,6 +557,7 @@ AHCIController.prototype.set_cdrom = function(buffer)
     this.cdrom_buffer = buffer || null;
     this.buffer = this.cdrom_buffer;
     this.init_port(1, this.cdrom_buffer, true);
+    this.raise_interrupt(1, PXIS_PCS);
 };
 
 AHCIController.prototype.has_disk = function()
