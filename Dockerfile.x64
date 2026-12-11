@@ -38,7 +38,51 @@ from pathlib import Path
 p = Path('/v86_64/profiles/alpine-virt.json')
 data = json.loads(p.read_text())
 data.setdefault('machine', {})['floppy_drives'] = False
-p.write_text(json.dumps(data, indent=4) + '\\n')
+p.write_text(json.dumps(data, indent=4) + chr(10))
+PY
+
+# Patch the static server to expose Wisp only to this site's browser origin.
+RUN python3 - <<'PY'
+from pathlib import Path
+p = Path('/v86_64/tools/serve.mjs')
+s = p.read_text()
+old = '''    wisp.options.allow_private_ips = wisp_allow_lan;
+    wisp.options.allow_loopback_ips = wisp_allow_lan;
+    server.on("upgrade", (req, socket, head) => {
+        if(new URL(req.url, "http://localhost").pathname === "/wisp/")
+        {
+            wisp.routeRequest(req, socket, head);
+        }
+        else
+        {
+            socket.destroy();
+        }
+    });'''
+new = '''    wisp.options.allow_private_ips = wisp_allow_lan;
+    wisp.options.allow_loopback_ips = wisp_allow_lan;
+    // Limit guest traffic to common internet services and cap concurrent streams.
+    wisp.options.port_whitelist = [53, 80, 123, 443];
+    wisp.options.stream_limit_per_host = 16;
+    wisp.options.stream_limit_total = 64;
+    const allowed_origins = new Set([
+        process.env.RENDER_EXTERNAL_URL,
+        "https://v86-unified.onrender.com",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+        ...(process.env.WISP_ALLOWED_ORIGINS || "").split(",").map(s => s.trim()),
+    ].filter(Boolean));
+    server.on("upgrade", (req, socket, head) => {
+        if(new URL(req.url, "http://localhost").pathname !== "/wisp/" ||
+            !allowed_origins.has(req.headers.origin))
+        {
+            socket.destroy();
+            return;
+        }
+        wisp.routeRequest(req, socket, head);
+    });'''
+if old not in s:
+    raise SystemExit('Expected Wisp upgrade block not found; refusing unsafe patch')
+p.write_text(s.replace(old, new))
 PY
 
 # Configure the browser VM profiles to use the same-origin Wisp relay.
@@ -53,7 +97,7 @@ for name in ("alpine-virt.json", "debian-live-xfce.json", "ubuntu-desktop.json")
     machine["relay_url"] = "wisp://{host}/wisp/"
     if name == "alpine-virt.json":
         machine["floppy_drives"] = False
-    p.write_text(json.dumps(data, indent=4) + "\\n")
+    p.write_text(json.dumps(data, indent=4) + chr(10))
 PY
 
 WORKDIR /v86_64
