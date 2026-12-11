@@ -219,7 +219,7 @@ AHCIController.prototype.mmio_write32 = function(offset, value)
         return;
     }
 
-    if(offset < 0x180)
+    if(offset < 0x200)
     {
         const port_index = (offset - 0x100) >>> 7;
         const index = ((offset - 0x100) & 0x7F) >>> 2;
@@ -271,11 +271,12 @@ AHCIController.prototype.process_commands = function(port_index, mask)
 
     for(let slot = 0; slot < 32; slot++)
     {
-        if(!(mask & (1 << slot)) || this.pending.has(slot))
+        const pending_id = port_index * 32 + slot;
+        if(!(mask & (1 << slot)) || this.pending.has(pending_id))
         {
             continue;
         }
-        this.pending.add(slot);
+        this.pending.add(pending_id);
         this.execute_command(slot, port_index);
     }
 };
@@ -299,7 +300,7 @@ AHCIController.prototype.execute_command = function(slot, port_index)
     const table_high = read_u32_bytes(header, 12);
     if(table_high || !table_addr || prdtl > 256)
     {
-        this.finish_command(slot, true, 0);
+        this.finish_command(slot, true, 0, port_index);
         return;
     }
 
@@ -307,7 +308,7 @@ AHCIController.prototype.execute_command = function(slot, port_index)
     const fis = table.subarray(0, 20);
     if(fis[0] !== FIS_TYPE_REG_H2D)
     {
-        this.finish_command(slot, true, 0);
+        this.finish_command(slot, true, 0, port_index);
         return;
     }
 
@@ -323,7 +324,7 @@ AHCIController.prototype.execute_command = function(slot, port_index)
         const length = (read_u32_bytes(table, offset + 12) & 0x3FFFFF) + 1;
         if(address > 0xFFFFFFFF || address + length > 0x100000000 || total + length > 64 * 1024 * 1024)
         {
-            this.finish_command(slot, true, 0);
+            this.finish_command(slot, true, 0, port_index);
             return;
         }
         descriptors.push({ address, length });
@@ -486,7 +487,7 @@ AHCIController.prototype.execute_packet = function(packet, descriptors, complete
 
 AHCIController.prototype.finish_command = function(slot, error, transferred, port_index)
 {
-    this.pending.delete(slot);
+    this.pending.delete(port_index * 32 + slot);
     const port = this.port.subarray(port_index * 32, port_index * 32 + 32);
     port[14] &= ~(1 << slot);
     port[8] = error ? 0x51 : 0x50;
