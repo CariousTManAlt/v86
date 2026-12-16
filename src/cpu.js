@@ -323,7 +323,7 @@ CPU.prototype.read_blob = function(offset, length)
 
 CPU.prototype.clear_opstats = function()
 {
-    new Uint8Array(this.wasm_memory.buffer, 0x8000, 0x20000).fill(0);
+    this.wm.exports["clear_opstats"]();
     this.wm.exports["profiler_init"]();
 };
 
@@ -2238,8 +2238,9 @@ CPU.prototype.dump_page_structures = function()
     {
         dbg_log("PAE enabled");
 
+        var pdpt_addr = (this.cr[3] & ~0x1F) >>> 0;
         for(var i = 0; i < 4; i++) {
-            var addr = this.cr[3] + 8 * i;
+            var addr = pdpt_addr + 8 * i;
             var dword = this.read32s(addr);
             if(dword & 1)
             {
@@ -2250,7 +2251,7 @@ CPU.prototype.dump_page_structures = function()
     else
     {
         dbg_log("PAE disabled");
-        this.dump_page_directory(this.cr[3], false, 0);
+        this.dump_page_directory((this.cr[3] & 0xFFFFF000) >>> 0, false, 0);
     }
 };
 

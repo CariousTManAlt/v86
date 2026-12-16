@@ -356,6 +356,16 @@ function onload()
             name: "MS-DOS 4",
         },
         {
+            id: "drdos",
+            hda: {
+                url: host + "drdos9_boot16_en.img",
+                size: 125829120,
+                async: false,
+            },
+            name: "DR DOS 9.0",
+            homepage: "https://www.dr-dos.com/",
+        },
+        {
             id: "freedos",
             fda: {
                 url: host + "freedos722.img",
@@ -679,16 +689,6 @@ function onload()
             name: "OpenBSD",
         },
         {
-            id: "sortix",
-            cdrom: {
-                url: host + "sortix-1.0-i686.iso",
-                size: 71075840,
-                async: false,
-            },
-            memory_size: 512 * 1024 * 1024,
-            name: "Sortix",
-        },
-        {
             id: "openbsd-boot",
             hda: {
                 url: host + "openbsd/.img",
@@ -699,7 +699,7 @@ function onload()
             },
             memory_size: 256 * 1024 * 1024,
             name: "OpenBSD",
-            //acpi: true, // doesn't seem to work
+            acpi: true,
         },
         {
             id: "netbsd",
@@ -712,6 +712,16 @@ function onload()
             },
             memory_size: 256 * 1024 * 1024,
             name: "NetBSD",
+        },
+        {
+            id: "sortix",
+            cdrom: {
+                url: host + "sortix-1.0-i686.iso",
+                size: 71075840,
+                async: false,
+            },
+            memory_size: 512 * 1024 * 1024,
+            name: "Sortix",
         },
         {
             id: "crazierl",
@@ -1152,6 +1162,15 @@ function onload()
             homepage: "http://www.sebastianmihai.com/snowdrop/",
         },
         {
+            id: "cpm386",
+            fda: {
+                url: host + "cpm386.img",
+                size: 1440 * 1024,
+            },
+            name: "CP/M-386",
+            homepage: "https://github.com/johnsonjh/cpm386",
+        },
+        {
             id: "openwrt",
             hda: {
                 url: host + "openwrt-18.06.1-x86-legacy-combined-squashfs.img",
@@ -1167,6 +1186,19 @@ function onload()
                 size: 1474560,
             },
             name: "QNX 4.05",
+        },
+        {
+            id: "qnx6",
+            memory_size: 256 * 1024 * 1024,
+            hda: {
+                url: host + "qnx6-hd/.img",
+                size: 1073741824,
+                async: true,
+                fixed_chunk_size: 1024 * 1024,
+                use_parts: true,
+            },
+            name: "QNX 6.2.1",
+            homepage: "https://en.wikipedia.org/wiki/QNX",
         },
         {
             id: "9front",
@@ -1208,6 +1240,19 @@ function onload()
             name: "9legacy",
             homepage: "http://www.9legacy.org/",
             //net_device_type: "none",
+        },
+        {
+            id: "plan9",
+            memory_size: 256 * 1024 * 1024,
+            hda: {
+                url: host + "plan9-4th-edition/.img",
+                size: 2147483648,
+                async: true,
+                fixed_chunk_size: 512 * 1024,
+                use_parts: true,
+            },
+            name: "Plan 9",
+            homepage: "https://9p.io/plan9/",
         },
         {
             id: "mobius",

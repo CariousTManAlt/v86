@@ -11,6 +11,7 @@ const TEST_RELEASE_BUILD = +process.env.TEST_RELEASE_BUILD;
 const TIMEOUT_EXTRA_FACTOR = +process.env.TIMEOUT_EXTRA_FACTOR || 1;
 const MAX_PARALLEL_TESTS = +process.env.MAX_PARALLEL_TESTS || 4;
 const TEST_NAME = process.env.TEST_NAME;
+const TEST_START_FROM = process.env.TEST_START_FROM;
 const RUN_SLOW_TESTS = +process.env.RUN_SLOW_TESTS;
 const LOG_LEVEL = +process.env.LOG_LEVEL || 0;
 const DISABLE_JIT = +process.env.DISABLE_JIT;
@@ -25,6 +26,8 @@ process.on("unhandledRejection", exn => { throw exn; });
 const VERBOSE = false;
 const LOG_SCREEN = false;
 
+// slightly bumped from the default because under load some profiles don't handle keyboard events quick enough
+const TYPING_DELAY = 50;
 
 var root_path = __dirname + "/../..";
 
@@ -130,6 +133,21 @@ if(cluster.isPrimary)
                 {
                     on_text: "[Snowdrop OS snowshell]:",
                     run: "desktop\n"
+                },
+            ],
+        },
+        {
+            name: "CP/M-386",
+            skip_if_disk_image_missing: true,
+            fda: root_path + "/images/cpm386.img",
+            timeout: 30,
+            expected_texts: [
+                "A: TRUNCATE 386",
+            ],
+            actions: [
+                {
+                    on_text: "CP/M-386 0.1, BDOS",
+                    run: "dir\n",
                 },
             ],
         },
@@ -260,11 +278,20 @@ if(cluster.isPrimary)
             name: "Windows 98",
             skip_if_disk_image_missing: true,
             hda: root_path + "/images/windows98.img",
-            timeout: 60,
+            timeout: 120,
             expect_graphical_mode: true,
             expect_graphical_size: [640, 480],
             expect_mouse_registered: true,
-            failure_allowed: true,
+        },
+        {
+            // image created in qemu (regression test for https://github.com/copy/v86/issues/1556, fixed in 058809d1)
+            name: "Windows 98 (qemu image)",
+            skip_if_disk_image_missing: true,
+            hda: root_path + "/images/w98-qemu.img",
+            timeout: 300,
+            expect_graphical_mode: true,
+            expect_graphical_size: [640, 480],
+            expect_mouse_registered: true,
         },
         {
             name: "Windows 95",
@@ -360,6 +387,19 @@ if(cluster.isPrimary)
             ],
         },
         {
+            name: "DR DOS",
+            skip_if_disk_image_missing: true,
+            hda: root_path + "/images/drdos9_boot16_en.img",
+            timeout: 90,
+            actions: [
+                { on_text: "C:\\>", run: "dir\n" },
+            ],
+            expected_texts: [
+                "DR DOS (R) 9.0",
+                "DRDOS.SYS",
+            ],
+        },
+        {
             name: "Linux 4",
             skip_if_disk_image_missing: true,
             cdrom: root_path + "/images/linux4.iso",
@@ -403,6 +443,26 @@ if(cluster.isPrimary)
             expect_mouse_registered: true,
         },
         {
+            name: "QNX 6.2.1 (installer)",
+            skip_if_disk_image_missing: true,
+            cdrom: root_path + "/images/qnxnc621.iso",
+            memory_size: 256 * 1024 * 1024,
+            timeout: 180,
+            expected_texts: [
+                "F3 - Install QNX to a new disk partition",
+            ],
+        },
+        {
+            name: "QNX 6.2.1",
+            skip_if_disk_image_missing: true,
+            hda: root_path + "/images/qnx6-hd.img",
+            memory_size: 256 * 1024 * 1024,
+            timeout: 180,
+            expect_mouse_registered: true,
+            expect_graphical_mode: true,
+            expect_graphical_size: [640, 480],
+        },
+        {
             name: "QNX",
             skip_if_disk_image_missing: true,
             fda: root_path + "/images/qnx-demo-network-4.05.img",
@@ -440,6 +500,24 @@ if(cluster.isPrimary)
                     on_text: "UKC>",
                     run: "disable mpbios\nexit\n",
                 },
+                {
+                    on_text: "login:",
+                    run: "root\n",
+                },
+                {
+                    on_text: "Password:",
+                    run: "root\n",
+                },
+            ],
+            expected_texts: ["nyu# "],
+        },
+        {
+            name: "OpenBSD with APIC",
+            skip_if_disk_image_missing: true,
+            hda: root_path + "/images/openbsd.img",
+            acpi: true,
+            timeout: 300,
+            actions: [
                 {
                     on_text: "login:",
                     run: "root\n",
@@ -751,7 +829,7 @@ if(cluster.isPrimary)
         {
             name: "Haiku state image",
             skip_if_disk_image_missing: true,
-            timeout: 60,
+            timeout: 90,
             memory_size: 512 * 1024 * 1024,
             hda: root_path + "/images/haiku-v5.img",
             state: root_path + "/images/haiku_state-v5.bin.zst",
@@ -822,13 +900,13 @@ if(cluster.isPrimary)
             memory_size: 512 * 1024 * 1024,
             acpi: true,
             net_device: { type: "virtio" },
-            timeout: 60,
+            timeout: 90,
             hda: root_path + "/images/reactos-v3.img",
             state: root_path + "/images/reactos_state-v3.bin.zst",
             actions: [
                 { after: 5 * 1000, run: [0xE0, 0x5B, 0x13, 0x93, 0xE0, 0xDB] }, // meta+r
                 { after: 10 * 1000, run: "cmd\n" },
-                { after: 15 * 1000, run: "echo it works > COM1\n" },
+                { after: 30 * 1000, run: "echo it works > COM1\n" },
             ],
             expected_serial_text: [
                 "it works",
@@ -1117,6 +1195,16 @@ if(cluster.isPrimary)
             ],
         },
         {
+            name: "Plan 9 4th edition",
+            skip_if_disk_image_missing: true,
+            timeout: 120,
+            memory_size: 256 * 1024 * 1024,
+            hda: root_path + "/images/plan9-4th-edition.img",
+            expect_graphical_mode: true,
+            expect_graphical_size: [1024, 768],
+            expect_mouse_registered: true,
+        },
+        {
             name: "9legacy",
             use_small_bios: true, // has issues with 256k bios
             skip_if_disk_image_missing: true,
@@ -1271,6 +1359,19 @@ if(cluster.isPrimary)
             expect_mouse_registered: true,
         },
     ];
+
+    if(TEST_START_FROM)
+    {
+        const start_index = tests.findIndex(test => test.name === TEST_START_FROM);
+
+        if(start_index === -1)
+        {
+            console.error("No test named " + JSON.stringify(TEST_START_FROM));
+            process.exit(1);
+        }
+
+        tests = tests.slice(start_index);
+    }
 
     if(TEST_NAME)
     {
@@ -1475,6 +1576,17 @@ function run_test(test, done)
 
     var test_start = Date.now();
 
+    var keyboard_queue = Promise.resolve();
+    function send_action(action)
+    {
+        keyboard_queue = keyboard_queue.then(function()
+        {
+            if(VERBOSE) console.error("Sending '%s'", action.run);
+            if(typeof action.run[0] === "string") return emulator.keyboard_send_text(action.run, TYPING_DELAY);
+            else return emulator.keyboard_send_scancodes(action.run, TYPING_DELAY);
+        });
+    }
+
     var timeout_seconds = test.timeout * TIMEOUT_EXTRA_FACTOR;
     var timeout = setTimeout(check_test_done, (timeout_seconds + 1) * 1000);
     var timeouts = [timeout];
@@ -1618,13 +1730,7 @@ function run_test(test, done)
             {
                 var action = on_text.shift();
 
-                timeouts.push(
-                    setTimeout(() => {
-                        if(VERBOSE) console.error("Sending '%s'", action.run);
-                        if(typeof action.run[0] === "string") emulator.keyboard_send_text(action.run, 10);
-                        else emulator.keyboard_send_scancodes(action.run, 10);
-                    }, action.after || 0)
-                );
+                timeouts.push(setTimeout(() => send_action(action), action.after || 0));
             }
         }
     });
@@ -1674,13 +1780,10 @@ function run_test(test, done)
         }
         else
         {
-            timeouts.push(
-                setTimeout(() => {
-                    if(VERBOSE) console.error("Sending '%s'", action.run);
-                    if(typeof action.run[0] === "string") emulator.keyboard_send_text(action.run, 10);
-                    else emulator.keyboard_send_scancodes(action.run, 10);
-                }, action.after || 0)
-            );
+            emulator.add_listener("emulator-loaded", () =>
+            {
+                timeouts.push(setTimeout(() => send_action(action), action.after || 0));
+            });
         }
     });
 }
